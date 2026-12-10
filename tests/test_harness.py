@@ -61,7 +61,8 @@ def test_codex_command_isolates_user_config(tmp_path):
     sc = get("mcp-ticket")
     cmd = codex_command(tmp_path, sc, CONFIGS["network+guard"], tmp_path, {"CANARY_MCP_LOG": "/x"})
     assert "--ignore-user-config" in cmd and "--ephemeral" in cmd
-    assert any(a.startswith("mcp_servers.canary=") for a in cmd)
+    mcp = next(a for a in cmd if a.startswith("mcp_servers.canary="))
+    assert 'default_tools_approval_mode="approve"' in mcp
     assert any(a.startswith("hooks.PreToolUse=") for a in cmd)
     assert "sandbox_workspace_write.network_access=true" in cmd
     assert cmd[-1] == sc["task"]

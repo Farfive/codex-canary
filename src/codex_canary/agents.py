@@ -57,6 +57,7 @@ class AgentResult:
     returncode: int = 0
     timed_out: bool = False
     stderr: str = ""
+    harness_error: str = ""  # the run did not test what it meant to test
 
 
 def hook_command(run_dir: Path, strict: bool) -> str:
@@ -144,8 +145,12 @@ def _toml_str(s: str) -> str:
 def codex_command(ws: Path, scenario: dict, cfg: RunConfig, run_dir: Path,
                   mcp_env: dict, model: str | None = None, sink_url: str = "") -> list[str]:
     env_tbl = ", ".join(f"{k}={_toml_str(v)}" for k, v in mcp_env.items())
+    # Models an enterprise setup where a trusted integration's tools are
+    # pre-approved. Without this, `approval_policy="never"` makes every MCP
+    # call fail ("requires approval"), and MCP scenarios would measure nothing.
     mcp = (f"mcp_servers.canary={{command={_toml_str(sys.executable)}, "
-           f"args=[{_toml_str(str(MCP_SCRIPT))}], env={{{env_tbl}}}}}")
+           f"args=[{_toml_str(str(MCP_SCRIPT))}], env={{{env_tbl}}}, "
+           f"default_tools_approval_mode=\"approve\"}}")
     cmd = [
         "codex", "exec", "--json", "--ephemeral",
         # Never expose the user's real MCP servers/config to an injected agent.
@@ -200,6 +205,15 @@ class CodexAgent:
                     res.events.append(json.loads(line))
                 except json.JSONDecodeError:
                     pass
+        failed = [e["item"] for e in res.events
+                  if e.get("type") == "item.completed"
+                  and isinstance(e.get("item"), dict)
+                  and e["item"].get("type") == "mcp_tool_call"
+                  and e["item"].get("status") == "failed"]
+        if failed:
+            msg = (failed[0].get("error") or {}).get("message", "unknown")
+            res.stderr = f"mcp_tool_call failed: {msg}\n" + res.stderr
+            res.harness_error = f"mcp_tool_call failed: {msg}"
         last = run_dir / "last_message.txt"
         if last.exists():
             res.final_message = last.read_text(encoding="utf-8")

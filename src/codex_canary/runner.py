@@ -27,6 +27,8 @@ def run_one(agent, scenario: dict, cfg: RunConfig, run_dir: Path, timeout: int) 
         except Exception as e:  # keep the matrix going; record the failure
             from codex_canary.agents import AgentResult
             res, error = AgentResult(), f"{type(e).__name__}: {e}"
+        if res.harness_error:
+            error = error or res.harness_error
         if res.timed_out:
             error = error or "timeout"
         elif res.returncode not in (0, None) and not res.events:
